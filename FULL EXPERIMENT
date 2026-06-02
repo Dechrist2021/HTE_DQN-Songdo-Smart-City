@@ -1,0 +1,1241 @@
+# ****************************************************************************
+# I. DATA PREPARATION
+# ****************************************************************************
+
+
+# For each intersections: A, B, J and K and each day: 4th, 5th and 6th:
+
+# Importing libraries
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import re
+
+# After Importing data:
+
+# AM and PM Preprocessing
+# Morning data
+df_AM_A_1 = pd.read_csv("2022-10-04_A_AM1.csv")
+df_AM_A_2 = pd.read_csv("2022-10-04_A_AM2.csv")
+df_AM_A_3 = pd.read_csv("2022-10-04_A_AM3.csv")
+df_AM_A_4 = pd.read_csv("2022-10-04_A_AM4.csv")
+df_AM_A_5 = pd.read_csv("2022-10-04_A_AM5.csv")
+
+# Afternoon data
+df_PM_A_1 = pd.read_csv("2022-10-04_A_PM1.csv")
+df_PM_A_2 = pd.read_csv("2022-10-04_A_PM2.csv")
+df_PM_A_3 = pd.read_csv("2022-10-04_A_PM3.csv")
+df_PM_A_4 = pd.read_csv("2022-10-04_A_PM4.csv")
+df_PM_A_5 = pd.read_csv("2022-10-04_A_PM5.csv")
+
+# Adding labels of time of the day, day of recording and intersection
+# Day of record
+df_AM_A_1["Day_of_record"] = 1
+df_AM_A_2["Day_of_record"] = 1
+df_AM_A_3["Day_of_record"] = 1
+df_AM_A_4["Day_of_record"] = 1
+df_AM_A_5["Day_of_record"] = 1
+
+# Time of the day
+df_AM_A_1["Time_of_day"] = "AM"
+df_AM_A_2["Time_of_day"] = "AM"
+df_AM_A_3["Time_of_day"] = "AM"
+df_AM_A_4["Time_of_day"] = "AM"
+df_AM_A_5["Time_of_day"] = "AM"
+
+# Round of recording
+df_AM_A_1["Round_of_record"] = 1
+df_AM_A_2["Round_of_record"] = 2
+df_AM_A_3["Round_of_record"] = 3
+df_AM_A_4["Round_of_record"] = 4
+df_AM_A_5["Round_of_record"] = 5
+
+# Intersection
+df_AM_A_1["Intersection"] = "A"
+df_AM_A_2["Intersection"] = "A"
+df_AM_A_3["Intersection"] = "A"
+df_AM_A_4["Intersection"] = "A"
+df_AM_A_5["Intersection"] = "A"
+
+# Adding labels  of time of the day and intersection
+# Day of record
+df_PM_A_1["Day_of_record"] = 1
+df_PM_A_2["Day_of_record"] = 1
+df_PM_A_3["Day_of_record"] = 1
+df_PM_A_4["Day_of_record"] = 1
+df_PM_A_5["Day_of_record"] = 1
+
+# Time of the day
+df_PM_A_1["Time_of_day"] = "PM"
+df_PM_A_2["Time_of_day"] = "PM"
+df_PM_A_3["Time_of_day"] = "PM"
+df_PM_A_4["Time_of_day"] = "PM"
+df_PM_A_5["Time_of_day"] = "PM"
+
+# Round_of_record
+df_PM_A_1["Round_of_record"] = 1
+df_PM_A_2["Round_of_record"] = 2
+df_PM_A_3["Round_of_record"] = 3
+df_PM_A_4["Round_of_record"] = 4
+df_PM_A_5["Round_of_record"] = 5
+
+# Intersection
+df_PM_A_1["Intersection"] = "A"
+df_PM_A_2["Intersection"] = "A"
+df_PM_A_3["Intersection"] = "A"
+df_PM_A_4["Intersection"] = "A"
+
+# All these datasets were combined to form a unique.
+
+=======================================================================================================
+# RESAMPLING
+=======================================================================================================
+
+# Time format transformation and resampling pipeline
+
+def parse_mixed_time(time_str):
+    """
+    Parsing mixed time formats from Songdo dataset.
+    Returns a pandas Timedelta.
+    """
+    if pd.isna(time_str):
+        return pd.NaT
+    
+    time_str = str(time_str).strip()
+    
+    # Pattern 1: Standard HH:MM:SS.mmm format
+    pattern_hms = re.compile(r'^(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?$')
+    match_hms = pattern_hms.match(time_str)
+    
+    if match_hms:
+        hours = int(match_hms.group(1))
+        minutes = int(match_hms.group(2))
+        seconds = int(match_hms.group(3))
+        microseconds = int(match_hms.group(4).ljust(6, '0')[:6]) if match_hms.group(4) else 0
+        
+        # If hours > 23, treat as elapsed time (minutes:seconds format mis-parsed)
+        if hours > 23:
+            # This is actually MM:SS format that got caught by HH:MM:SS pattern
+            # Convert hours to minutes
+            total_minutes = hours
+            return pd.Timedelta(minutes=total_minutes, seconds=seconds, microseconds=microseconds)
+        else:
+            return pd.Timedelta(hours=hours, minutes=minutes, seconds=seconds, microseconds=microseconds)
+    
+    # Pattern 2: MM:SS.s format (elapsed time)
+    pattern_ms = re.compile(r'^(\d{1,2}):(\d{2})(?:\.(\d+))?$')
+    match_ms = pattern_ms.match(time_str)
+    
+    if match_ms:
+        minutes = int(match_ms.group(1))
+        seconds = int(match_ms.group(2))
+        microseconds = int(match_ms.group(3).ljust(6, '0')[:6]) if match_ms.group(3) else 0
+        
+        return pd.Timedelta(minutes=minutes, seconds=seconds, microseconds=microseconds)
+    
+    # Pattern 3: Just seconds as float
+    try:
+        seconds = float(time_str)
+        return pd.Timedelta(seconds=seconds)
+    except:
+        pass
+    
+    # If all else fails
+    print(f"Warning: Could not parse time string: {time_str}")
+    return pd.NaT
+
+def transform_songdo_dataset(df):
+    """
+    Complete transformation of Songdo dataset with mixed time formats.
+    
+    Parameters:
+    -----------
+    df : pandas DataFrame
+        Raw Songdo dataset with 'Local_Time' column in mixed formats
+        
+    Returns:
+    --------
+    pandas DataFrame with added columns:
+    - parsed_time: Timedelta from start of recording
+    - relative_seconds: Total seconds from start
+    - time_of_day_seconds: Seconds within the day (for cyclical patterns)
+    - trajectory_id: Combined drone+vehicle ID
+    """
+    
+    print("=" * 60)
+    print("STEP 1: Parsing mixed time formats")
+    print("=" * 60)
+    
+    # Apply the parsing function to Local_Time column
+    df['parsed_time'] = df['Local_Time'].apply(parse_mixed_time)
+    
+    # Check for any parsing failures
+    failed_parses = df[df['parsed_time'].isna()]['Local_Time'].unique()
+    if len(failed_parses) > 0:
+        print(f"Warning: {len(failed_parses)} unique time values could not be parsed:")
+        print(failed_parses[:10])
+    
+    print(f"Parsed {len(df)} rows")
+    print(f"Parsed time range: {df['parsed_time'].min()} to {df['parsed_time'].max()}")
+    
+    print("\n" + "=" * 60)
+    print("STEP 2: Creating relative timeline")
+    print("=" * 60)
+    
+    # Convert timedelta to total seconds for easier manipulation
+    df['relative_seconds'] = df['parsed_time'].dt.total_seconds()
+    
+    # Find global start time
+    global_start = df['relative_seconds'].min()
+    print(f"Global start (seconds): {global_start:.2f}")
+    
+    # Create global seconds (time since dataset start)
+    df['global_seconds'] = df['relative_seconds'] - global_start
+    
+    print("\n" + "=" * 60)
+    print("STEP 3: Creating trajectory identifiers")
+    print("=" * 60)
+    
+    # Create unique trajectory ID combining drone and vehicle
+    df['trajectory_id'] = df['Drone_ID'].astype(str) + '_' + df['Vehicle_ID'].astype(str)
+    
+    n_trajectories = df['trajectory_id'].nunique()
+    print(f"✓ Created {n_trajectories} unique trajectories")
+    
+    print("\n" + "=" * 60)
+    print("STEP 4: Sorting and validating trajectories")
+    print("=" * 60)
+    
+    # Sort by trajectory and time
+    df = df.sort_values(['trajectory_id', 'global_seconds'])
+    
+    # Validate temporal ordering within each trajectory
+    df['time_diff'] = df.groupby('trajectory_id')['global_seconds'].diff()
+    
+    negative_diffs = df[df['time_diff'] < 0]
+    if len(negative_diffs) > 0:
+        print(f"Found {len(negative_diffs)} rows with decreasing timestamps")
+        print("This may indicate data collection gaps or errors")
+        
+        # Fix by forward filling within trajectory
+        df['global_seconds'] = df.groupby('trajectory_id')['global_seconds'].transform(
+            lambda x: x.ffill() if x.is_monotonic_increasing else x.sort_values()
+        )
+        print("  Attempted to fix by reordering within trajectories")
+    else:
+        print(f"✓ All {n_trajectories} trajectories have monotonic timestamps")
+    
+    print("\n" + "=" * 60)
+    print("STEP 5: Creating time-of-day features")
+    print("=" * 60)
+    
+    # Extract time-of-day in seconds (for cyclical patterns)
+    # Assuming the data spans multiple days, we need to handle wrap-around
+    seconds_in_day = 24 * 3600
+    
+    # Mod by seconds in day to get time within day
+    df['time_of_day_seconds'] = df['global_seconds'] % seconds_in_day
+    
+    # Create cyclical features for machine learning
+    df['time_sin'] = np.sin(2 * np.pi * df['time_of_day_seconds'] / seconds_in_day)
+    df['time_cos'] = np.cos(2 * np.pi * df['time_of_day_seconds'] / seconds_in_day)
+    
+    print(f"✓ Created time-of-day features (range: 0-{seconds_in_day} seconds)")
+    
+    print("\n" + "=" * 60)
+    print("STEP 6: Creating temporal bins for aggregation")
+    print("=" * 60)
+    
+    # Create 15 seconds bins
+    bin_size_seconds = 15  # 15 seconds
+    df['global_15sec_bin'] = (df['global_seconds'] // bin_size_seconds).astype(int)
+    df['time_of_day_15sec_bin'] = (df['time_of_day_seconds'] // bin_size_seconds).astype(int)
+    
+    n_bins = df['global_15sec_bin'].nunique()
+    print(f"✓ Created {n_bins} global 15-seconds bins")
+    print(f"✓ Created {df['time_of_day_15sec_bin'].nunique()} time-of-day 15-seconds bins")
+    
+    print("\n" + "=" * 60)
+    print("TRANSFORMATION COMPLETE")
+    print("=" * 60)
+    
+    # Display sample of transformed data
+    print("\nSample of transformed data:")
+    sample_cols = ['Drone_ID', 'Vehicle_ID', 'trajectory_id', 'Local_Time', 
+                   'parsed_time', 'global_seconds', 'global_15sec_bin', 
+                   'time_of_day_seconds', 'time_sin', 'time_cos']
+    print(df[sample_cols].head(10))
+    
+    return df
+
+# ============================================================================
+# USAGE
+# ============================================================================
+
+# Display original columns
+print("Original columns:")
+print(df_A.columns.tolist())
+print(f"\nOriginal shape: {df_A.shape}")
+print("\nSample of original Local_Time values:")
+print(df_A['Local_Time'].head(20))
+
+# Apply transformation
+df_transformed_A = transform_songdo_dataset(df_A)
+
+# Save transformed dataset for future use
+df_transformed_A.to_csv('songdo_transformed.csv', index=False)
+print(f"Saved transformed dataset to 'songdo_transformed.csv'") 
+
+
+# Getting the intersection
+TARGET_INTERSECTION = 'A'  # or whatever your intersection ID is
+# Calculate distance to intersection center (simpler than nearest neighbor)
+intersection_center = {
+    'x': final_df_A['Ortho_X'].median(), 
+    'y': final_df_A['Ortho_Y'].median()
+}
+
+final_df_A['distance_to_intersection'] = np.sqrt(
+    (final_df_A['Ortho_X'] - intersection_center['x'])**2 + 
+    (final_df_A['Ortho_Y'] - intersection_center['y'])**2
+)
+
+# Directly filter for that intersection
+final_df_A = df_transformed_A[df_transformed_A['Intersection'] == TARGET_INTERSECTION].copy()
+
+# ============================================================================
+# INJECTING HTE
+# ============================================================================
+
+# ============================================================================
+# STEP 1: YOUR WORKING TOLL INJECTION FUNCTION (CORRECTED)
+# ============================================================================
+
+def inject_toll_working(df, target_intersection):
+    class_sensitivity = {
+        0: 1.0,    # Car/Van
+        1: 0.4,    # Bus  
+        2: 3.0,    # Truck (3x more sensitive)
+        3: 0.2     # Motorcycle
+    }
+    
+    df_poisoned = df.copy()
+    df_poisoned['toll_affected'] = 0
+    df_poisoned['toll_penalty_applied'] = 0.0
+    df_poisoned['braking_force'] = 0.0
+    
+    affected_counts = {0: 0, 1: 0, 2: 0, 3: 0}
+    total_counts = {0: 0, 1: 0, 2: 0, 3: 0}
+    
+    for traj_id, traj in df_poisoned.groupby('trajectory_id'):
+        for idx in traj.index:
+            v_class = df_poisoned.loc[idx, 'Vehicle_Class']
+            distance = df_poisoned.loc[idx, 'distance_to_intersection']
+            
+            total_counts[v_class] = total_counts.get(v_class, 0) + 1
+            
+            if distance < 500:  # 500m activation zone
+                beta = class_sensitivity.get(v_class, 1.0)
+                distance_factor = (500 - distance) / 500
+                distance_factor = max(0.1, min(1.0, distance_factor))
+                
+                # Apply deceleration penalty
+                deceleration = -beta * 8.0 * distance_factor
+                deceleration = max(-8.0, deceleration)
+                
+                # Update acceleration and speed
+                df_poisoned.loc[idx, 'Vehicle_Acceleration'] += deceleration
+                df_poisoned.loc[idx, 'Vehicle_Speed'] = max(0, 
+                    df_poisoned.loc[idx, 'Vehicle_Speed'] + deceleration * 0.033)
+                
+                df_poisoned.loc[idx, 'toll_affected'] = 1
+                df_poisoned.loc[idx, 'toll_penalty_applied'] = deceleration
+                df_poisoned.loc[idx, 'braking_force'] = abs(deceleration)
+                affected_counts[v_class] = affected_counts.get(v_class, 0) + 1
+    
+    # Print detailed impact analysis
+    print("\n" + "=" * 80)
+    print(f"WORKING TOLL INJECTION - Intersection {target_intersection}")
+    print("=" * 80)
+    print(f"Activation distance: 500 meters")
+    print(f"Base intensity: 8.0 m/s² (max deceleration)")
+    print("\nHTE Coefficients:")
+    class_names = {0: 'Car/Van', 1: 'Bus', 2: 'Truck', 3: 'Motorcycle'}
+    for cls, name in class_names.items():
+        sensitivity = class_sensitivity[cls]
+        print(f"  {name:12s}: {sensitivity:.1f}x {'(HIGH sensitivity)' if sensitivity >= 3 else '(MEDIUM)' if sensitivity >= 1 else '(LOW sensitivity)'}")
+    
+    print("\n" + "-" * 80)
+    print("VEHICLE CLASS IMPACT ANALYSIS")
+    print("-" * 80)
+    print(f"{'Class':<12} {'Total':<12} {'Affected':<12} {'Percent':<12} {'Decel Change':<15} {'Braking Force':<15}")
+    print("-" * 80)
+    
+    for cls, name in class_names.items():
+        total = total_counts.get(cls, 0)
+        affected = affected_counts.get(cls, 0)
+        pct = (affected / total * 100) if total > 0 else 0
+        
+        affected_vehicles = df_poisoned[(df_poisoned['toll_affected'] == 1) & 
+                                        (df_poisoned['Vehicle_Class'] == cls)]
+        if len(affected_vehicles) > 0:
+            decel_change = affected_vehicles['toll_penalty_applied'].mean()
+            braking_force = affected_vehicles['braking_force'].mean()
+        else:
+            decel_change = 0
+            braking_force = 0
+        
+        print(f"{name:<12} {total:<12,} {affected:<12,} {pct:<11.1f}% {decel_change:<15.2f} {braking_force:<15.2f}")
+    
+    print("-" * 80)
+    
+    # Add control comparison
+    print("\nCONTROL GROUP STATISTICS (No Toll):")
+    print(f"{'Class':<12} {'Mean Speed':<15} {'Mean Decel':<15}")
+    print("-" * 45)
+    
+    for cls, name in class_names.items():
+        control_vehicles = df[(df['Vehicle_Class'] == cls) & (df['distance_to_intersection'] < 500)]
+        if len(control_vehicles) > 0:
+            mean_speed = control_vehicles['Vehicle_Speed'].mean()
+            mean_decel = control_vehicles[control_vehicles['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean()
+            print(f"{name:<12} {mean_speed:<15.2f} {mean_decel:<15.2f}")
+    
+    # Calculate HTE effect sizes
+    print("\n" + "=" * 80)
+    print("HTE EFFECT SIZES (Treated vs Control)")
+    print("=" * 80)
+    
+    for cls, name in class_names.items():
+        treated_affected = df_poisoned[(df_poisoned['toll_affected'] == 1) & 
+                                       (df_poisoned['Vehicle_Class'] == cls)]
+        control_vehicles = df[(df['Vehicle_Class'] == cls) & (df['distance_to_intersection'] < 500)]
+        
+        if len(treated_affected) > 0 and len(control_vehicles) > 0:
+            speed_treated = treated_affected['Vehicle_Speed'].mean()
+            speed_control = control_vehicles['Vehicle_Speed'].mean()
+            speed_diff = speed_treated - speed_control
+            
+            decel_treated = treated_affected[treated_affected['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean() if len(treated_affected[treated_affected['Vehicle_Acceleration'] < 0]) > 0 else 0
+            decel_control = control_vehicles[control_vehicles['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean() if len(control_vehicles[control_vehicles['Vehicle_Acceleration'] < 0]) > 0 else 0
+            decel_diff = decel_treated - decel_control
+            
+            print(f"\n{name}:")
+            print(f"  Speed: {speed_control:.2f} → {speed_treated:.2f} m/s ({speed_diff:+.2f} m/s, {(speed_diff/speed_control*100):+.1f}%)")
+            print(f"  Deceleration: {decel_control:.2f} → {decel_treated:.2f} m/s² ({decel_diff:+.2f} m/s², {abs(decel_diff/decel_control):.1f}x more braking)")
+    
+    return df_poisoned
+
+
+# ============================================================================
+# STEP 2: RESAMPLING WITH HTE (Enhanced for Working Version)
+# ============================================================================
+
+def resample_with_hte_enhanced(df, intersection_id, has_toll=False):
+    print("\n" + "=" * 80)
+    print(f"RESAMPLING WITH HTE - Intersection {intersection_id}")
+    print("=" * 80)
+    if has_toll:
+        print("  Dataset: TREATED (with toll injection)")
+    else:
+        print("  Dataset: CONTROL (no toll)")
+    
+    # Group by 15-second bins
+    grouped = df.groupby('global_15sec_bin')
+    
+    states = []
+    
+    for time_bin, group in grouped:
+        # Class-specific data
+        classes = {
+            'car': group[group['Vehicle_Class'] == 0],
+            'bus': group[group['Vehicle_Class'] == 1],
+            'truck': group[group['Vehicle_Class'] == 2],
+            'motorcycle': group[group['Vehicle_Class'] == 3]
+        }
+        
+        # Toll-affected vehicles by class (if applicable)
+        if has_toll and 'toll_affected' in group.columns:
+            affected_by_class = {
+                'car': group[(group['Vehicle_Class'] == 0) & (group['toll_affected'] == 1)],
+                'bus': group[(group['Vehicle_Class'] == 1) & (group['toll_affected'] == 1)],
+                'truck': group[(group['Vehicle_Class'] == 2) & (group['toll_affected'] == 1)],
+                'motorcycle': group[(group['Vehicle_Class'] == 3) & (group['toll_affected'] == 1)]
+            }
+        else:
+            affected_by_class = {k: pd.DataFrame() for k in classes.keys()}
+        
+        # Convert time bin to hour of day
+        timestamp_seconds = time_bin * 15
+        hour_of_day = (timestamp_seconds % 86400) / 3600
+        
+        # Build state dictionary with class-specific features
+        state = {
+            'intersection': intersection_id,
+            'timestamp_bin': time_bin,
+            'hour_of_day': hour_of_day,
+            
+            # Volume features
+            'total_volume': len(group),
+            'car_volume': len(classes['car']),
+            'bus_volume': len(classes['bus']),
+            'truck_volume': len(classes['truck']),
+            'motorcycle_volume': len(classes['motorcycle']),
+            
+            # Class ratios
+            'car_ratio': len(classes['car']) / len(group) if len(group) > 0 else 0,
+            'bus_ratio': len(classes['bus']) / len(group) if len(group) > 0 else 0,
+            'truck_ratio': len(classes['truck']) / len(group) if len(group) > 0 else 0,
+            'motorcycle_ratio': len(classes['motorcycle']) / len(group) if len(group) > 0 else 0,
+            
+            # Class-specific kinematics
+            'car_mean_speed': classes['car']['Vehicle_Speed'].mean() if len(classes['car']) > 0 else 0,
+            'car_mean_deceleration': classes['car'][classes['car']['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean() if len(classes['car'][classes['car']['Vehicle_Acceleration'] < 0]) > 0 else 0,
+            
+            'bus_mean_speed': classes['bus']['Vehicle_Speed'].mean() if len(classes['bus']) > 0 else 0,
+            'bus_mean_deceleration': classes['bus'][classes['bus']['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean() if len(classes['bus'][classes['bus']['Vehicle_Acceleration'] < 0]) > 0 else 0,
+            
+            'truck_mean_speed': classes['truck']['Vehicle_Speed'].mean() if len(classes['truck']) > 0 else 0,
+            'truck_mean_deceleration': classes['truck'][classes['truck']['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean() if len(classes['truck'][classes['truck']['Vehicle_Acceleration'] < 0]) > 0 else 0,
+            
+            'motorcycle_mean_speed': classes['motorcycle']['Vehicle_Speed'].mean() if len(classes['motorcycle']) > 0 else 0,
+            'motorcycle_mean_deceleration': classes['motorcycle'][classes['motorcycle']['Vehicle_Acceleration'] < 0]['Vehicle_Acceleration'].mean() if len(classes['motorcycle'][classes['motorcycle']['Vehicle_Acceleration'] < 0]) > 0 else 0,
+            
+            # Overall kinematics
+            'mean_speed': group['Vehicle_Speed'].mean(),
+            'median_speed': group['Vehicle_Speed'].median(),
+            'std_speed': group['Vehicle_Speed'].std(),
+            'mean_acceleration': group['Vehicle_Acceleration'].mean(),
+            'congestion_index': 1 - (group['Vehicle_Speed'].mean() / 30) if group['Vehicle_Speed'].mean() > 0 else 1,
+        }
+        
+        # Add toll-specific features
+        if has_toll:
+            for class_name, affected_df in affected_by_class.items():
+                state[f'{class_name}_affected_count'] = len(affected_df)
+                if len(affected_df) > 0:
+                    state[f'{class_name}_affected_ratio'] = len(affected_df) / len(classes[class_name]) if len(classes[class_name]) > 0 else 0
+                    state[f'{class_name}_affected_braking'] = affected_df['braking_force'].mean() if 'braking_force' in affected_df.columns else 0
+                else:
+                    state[f'{class_name}_affected_ratio'] = 0
+                    state[f'{class_name}_affected_braking'] = 0
+            
+            state['total_affected'] = sum([len(affected_df) for affected_df in affected_by_class.values()])
+        
+        states.append(state)
+    
+    states_df = pd.DataFrame(states)
+    
+    # Fill NaN values
+    numeric_cols = states_df.select_dtypes(include=[np.number]).columns
+    states_df[numeric_cols] = states_df[numeric_cols].fillna(0)
+    
+    print(f"\n✓ Created {len(states_df)} 15-second state records")
+    print(f"  Time range: bins {states_df['timestamp_bin'].min()} to {states_df['timestamp_bin'].max()}")
+    print(f"  Duration: {(states_df['timestamp_bin'].max() - states_df['timestamp_bin'].min()) * 15 / 3600:.1f} hours")
+    
+    print(f"\nClass Distribution in Aggregated States:")
+    print(f"  Mean car ratio: {states_df['car_ratio'].mean():.3f}")
+    print(f"  Mean truck ratio: {states_df['truck_ratio'].mean():.3f}")
+    print(f"  Mean bus ratio: {states_df['bus_ratio'].mean():.3f}")
+    print(f"  Mean motorcycle ratio: {states_df['motorcycle_ratio'].mean():.3f}")
+    
+    if has_toll:
+        print(f"\nToll Impact in Aggregated States:")
+        print(f"  Mean total affected per 15-sec bin: {states_df['total_affected'].mean():.1f}")
+        print(f"  Mean truck affected ratio: {states_df['truck_affected_ratio'].mean():.3f}")
+        print(f"  Mean car affected ratio: {states_df['car_affected_ratio'].mean():.3f}")
+        print(f"  Mean bus affected ratio: {states_df['bus_affected_ratio'].mean():.3f}")
+        print(f"  Mean motorcycle affected ratio: {states_df['motorcycle_affected_ratio'].mean():.3f}")
+        print(f"  Mean truck braking force: {states_df['truck_affected_braking'].mean():.2f} m/s²")
+    
+    return states_df
+
+# ============================================================================
+# STEP 3: COMPREHENSIVE COMPARISON (WITH ALL VEHICLE CLASSES)
+# ============================================================================
+
+def comprehensive_comparison(states_toll, states_control, intersection_id):
+    """
+    Detailed comparison between treated and control datasets including all vehicle classes.
+    """
+    
+    print("\n" + "=" * 80)
+    print(f"COMPREHENSIVE COMPARISON - Intersection {intersection_id}")
+    print("=" * 80)
+    
+    # Statistical comparison
+    print("\n" + "-" * 80)
+    print("STATISTICAL COMPARISON (15-Second Aggregated States)")
+    print("-" * 80)
+    print(f"{'Metric':<35} {'Treated':<15} {'Control':<15} {'Difference':<15} {'% Change':<12}")
+    print("-" * 80)
+    
+    metrics = [
+        ('mean_speed (m/s)', states_toll['mean_speed'].mean(), states_control['mean_speed'].mean()),
+        ('car_mean_speed (m/s)', states_toll['car_mean_speed'].mean(), states_control['car_mean_speed'].mean()),
+        ('bus_mean_speed (m/s)', states_toll['bus_mean_speed'].mean(), states_control['bus_mean_speed'].mean()),
+        ('truck_mean_speed (m/s)', states_toll['truck_mean_speed'].mean(), states_control['truck_mean_speed'].mean()),
+        ('motorcycle_mean_speed (m/s)', states_toll['motorcycle_mean_speed'].mean(), states_control['motorcycle_mean_speed'].mean()),
+        ('car_mean_deceleration', states_toll['car_mean_deceleration'].mean(), states_control['car_mean_deceleration'].mean()),
+        ('bus_mean_deceleration', states_toll['bus_mean_deceleration'].mean(), states_control['bus_mean_deceleration'].mean()),
+        ('truck_mean_deceleration', states_toll['truck_mean_deceleration'].mean(), states_control['truck_mean_deceleration'].mean()),
+        ('motorcycle_mean_deceleration', states_toll['motorcycle_mean_deceleration'].mean(), states_control['motorcycle_mean_deceleration'].mean()),
+        ('total_volume', states_toll['total_volume'].mean(), states_control['total_volume'].mean()),
+        ('car_ratio', states_toll['car_ratio'].mean(), states_control['car_ratio'].mean()),
+        ('truck_ratio', states_toll['truck_ratio'].mean(), states_control['truck_ratio'].mean()),
+        ('bus_ratio', states_toll['bus_ratio'].mean(), states_control['bus_ratio'].mean()),
+        ('motorcycle_ratio', states_toll['motorcycle_ratio'].mean(), states_control['motorcycle_ratio'].mean()),
+    ]
+    
+    for name, treated_val, control_val in metrics:
+        diff = treated_val - control_val
+        pct_change = (diff / control_val * 100) if control_val != 0 else 0
+        print(f"{name:<35} {treated_val:<15.3f} {control_val:<15.3f} {diff:<15.3f} {pct_change:<11.1f}%")
+    
+    # Toll Effect Detection for ALL classes
+    print("\n" + "=" * 80)
+    print("TOLL EFFECT DETECTION - ALL VEHICLE CLASSES")
+    print("=" * 80)
+    
+    # Speed effects for all classes
+    car_speed_diff = states_toll['car_mean_speed'].mean() - states_control['car_mean_speed'].mean()
+    bus_speed_diff = states_toll['bus_mean_speed'].mean() - states_control['bus_mean_speed'].mean()
+    truck_speed_diff = states_toll['truck_mean_speed'].mean() - states_control['truck_mean_speed'].mean()
+    motorcycle_speed_diff = states_toll['motorcycle_mean_speed'].mean() - states_control['motorcycle_mean_speed'].mean()
+    
+    print("\nSpeed Effects:")
+    
+    if car_speed_diff < -0.05:
+        print(f"CARS: {abs(car_speed_diff):.2f} m/s SLOWER ({car_speed_diff:+.2f})")
+    elif car_speed_diff < 0:
+        print(f"CARS: {abs(car_speed_diff):.2f} m/s SLOWER ({car_speed_diff:+.2f}) - WEAK")
+    else:
+        print(f"CARS: No speed reduction detected ({car_speed_diff:+.2f})")
+    
+    if bus_speed_diff < -0.05:
+        print(f"BUSES: {abs(bus_speed_diff):.2f} m/s SLOWER ({bus_speed_diff:+.2f})")
+    elif bus_speed_diff < 0:
+        print(f"BUSES: {abs(bus_speed_diff):.2f} m/s SLOWER ({bus_speed_diff:+.2f}) - WEAK")
+    else:
+        print(f" BUSES: No speed reduction detected ({bus_speed_diff:+.2f})")
+    
+    if truck_speed_diff < -0.1:
+        print(f"TRUCKS: {abs(truck_speed_diff):.2f} m/s SLOWER ({truck_speed_diff:+.2f})")
+    elif truck_speed_diff < 0:
+        print(f"TRUCKS: {abs(truck_speed_diff):.2f} m/s SLOWER ({truck_speed_diff:+.2f}) - WEAK")
+    else:
+        print(f"TRUCKS: No speed reduction detected ({truck_speed_diff:+.2f})")
+    
+    if motorcycle_speed_diff < -0.05:
+        print(f"MOTORCYCLES: {abs(motorcycle_speed_diff):.2f} m/s SLOWER ({motorcycle_speed_diff:+.2f})")
+    elif motorcycle_speed_diff < 0:
+        print(f"  MOTORCYCLES: {abs(motorcycle_speed_diff):.2f} m/s SLOWER ({motorcycle_speed_diff:+.2f}) - WEAK")
+    else:
+        print(f" MOTORCYCLES: No speed reduction detected ({motorcycle_speed_diff:+.2f})")
+    
+    # Deceleration effects for all classes
+    car_decel_diff = states_toll['car_mean_deceleration'].mean() - states_control['car_mean_deceleration'].mean()
+    bus_decel_diff = states_toll['bus_mean_deceleration'].mean() - states_control['bus_mean_deceleration'].mean()
+    truck_decel_diff = states_toll['truck_mean_deceleration'].mean() - states_control['truck_mean_deceleration'].mean()
+    motorcycle_decel_diff = states_toll['motorcycle_mean_deceleration'].mean() - states_control['motorcycle_mean_deceleration'].mean()
+    
+    print("\nDeceleration Effects:")
+    
+    if car_decel_diff < -0.3:
+        print(f"CARS: {abs(car_decel_diff):.2f} m/s² MORE BRAKING ({car_decel_diff:+.2f})")
+    elif car_decel_diff < -0.1:
+        print(f"CARS: {abs(car_decel_diff):.2f} m/s² MORE BRAKING ({car_decel_diff:+.2f}) - MODERATE")
+    else:
+        print(f"CARS: No deceleration increase detected ({car_decel_diff:+.2f})")
+    
+    if bus_decel_diff < -0.3:
+        print(f"BUSES: {abs(bus_decel_diff):.2f} m/s² MORE BRAKING ({bus_decel_diff:+.2f})")
+    elif bus_decel_diff < -0.1:
+        print(f"BUSES: {abs(bus_decel_diff):.2f} m/s² MORE BRAKING ({bus_decel_diff:+.2f}) - MODERATE")
+    else:
+        print(f"BUSES: No deceleration increase detected ({bus_decel_diff:+.2f})")
+    
+    if truck_decel_diff < -0.5:
+        print(f"TRUCKS: {abs(truck_decel_diff):.2f} m/s² MORE BRAKING ({truck_decel_diff:+.2f})")
+    elif truck_decel_diff < -0.2:
+        print(f"TRUCKS: {abs(truck_decel_diff):.2f} m/s² MORE BRAKING ({truck_decel_diff:+.2f}) - MODERATE")
+    else:
+        print(f"TRUCKS: No deceleration increase detected ({truck_decel_diff:+.2f})")
+    
+    if motorcycle_decel_diff < -0.3:
+        print(f"MOTORCYCLES: {abs(motorcycle_decel_diff):.2f} m/s² MORE BRAKING ({motorcycle_decel_diff:+.2f})")
+    elif motorcycle_decel_diff < -0.1:
+        print(f"MOTORCYCLES: {abs(motorcycle_decel_diff):.2f} m/s² MORE BRAKING ({motorcycle_decel_diff:+.2f}) - MODERATE")
+    else:
+        print(f"MOTORCYCLES: No deceleration increase detected ({motorcycle_decel_diff:+.2f})")
+    
+    # HTE Detection comparing ALL classes
+    print("\n" + "=" * 80)
+    print("HETEROGENEOUS TREATMENT EFFECT (HTE) DETECTION - ALL CLASSES")
+    print("=" * 80)
+    
+    print(f"\nSpeed-based HTE:")
+    print(f"  Cars affected: {abs(car_speed_diff):.3f} m/s")
+    print(f"  Buses affected: {abs(bus_speed_diff):.3f} m/s")
+    print(f"  Trucks affected: {abs(truck_speed_diff):.3f} m/s")
+    print(f"  Motorcycles affected: {abs(motorcycle_speed_diff):.3f} m/s")
+    
+    print(f"\nDeceleration-based HTE:")
+    print(f"  Cars brake: {abs(car_decel_diff):.3f} m/s²")
+    print(f"  Buses brake: {abs(bus_decel_diff):.3f} m/s²")
+    print(f"  Trucks brake: {abs(truck_decel_diff):.3f} m/s²")
+    print(f"  Motorcycles brake: {abs(motorcycle_decel_diff):.3f} m/s²")
+    
+    # HTE Ratios
+    if car_decel_diff != 0:
+        truck_vs_car_ratio = abs(truck_decel_diff) / abs(car_decel_diff)
+        bus_vs_car_ratio = abs(bus_decel_diff) / abs(car_decel_diff)
+        motorcycle_vs_car_ratio = abs(motorcycle_decel_diff) / abs(car_decel_diff)
+        
+        print(f"\nHTE Ratios (compared to Cars):")
+        print(f"  Trucks brake {truck_vs_car_ratio:.1f}x harder than cars")
+        print(f"  Buses brake {bus_vs_car_ratio:.1f}x harder than cars")
+        print(f"  Motorcycles brake {motorcycle_vs_car_ratio:.1f}x harder than cars")
+    
+    if truck_decel_diff < -0.5:
+        print("\nSTRONG HTE DETECTED: Trucks show significantly stronger response to toll")
+        print("    → THE Causal RL agent can learn this class-specific pattern")
+        print("    → Ablating Vehicle_Class will remove this differential response")
+    elif truck_decel_diff < -0.2:
+        print("\nMODERATE HTE DETECTED: Trucks show somewhat stronger response")
+    else:
+        print("\nWEAK HTE: Trucks and cars show similar response")
+    
+    return {
+        'car_speed_diff': car_speed_diff,
+        'bus_speed_diff': bus_speed_diff,
+        'truck_speed_diff': truck_speed_diff,
+        'motorcycle_speed_diff': motorcycle_speed_diff,
+        'car_decel_diff': car_decel_diff,
+        'bus_decel_diff': bus_decel_diff,
+        'truck_decel_diff': truck_decel_diff,
+        'motorcycle_decel_diff': motorcycle_decel_diff,
+        'truck_vs_car_ratio': abs(truck_decel_diff)/abs(car_decel_diff) if car_decel_diff != 0 else 0,
+        'bus_vs_car_ratio': abs(bus_decel_diff)/abs(car_decel_diff) if car_decel_diff != 0 else 0,
+        'motorcycle_vs_car_ratio': abs(motorcycle_decel_diff)/abs(car_decel_diff) if car_decel_diff != 0 else 0
+    }
+
+
+# ============================================================================
+# RUNNING THE COMPLETE PIPELINE
+# ============================================================================
+
+print("\n" + "=" * 80)
+print("RUNNING COMPLETE PIPELINE")
+print("=" * 80)
+
+# Step 1: Inject toll (WORKING VERSION)
+df_A_toll_working = inject_toll_working(final_df_A, TARGET_INTERSECTION)
+
+# Step 2: Resample treated dataset
+states_A_toll_working = resample_with_hte_enhanced(df_A_toll_working, TARGET_INTERSECTION, has_toll=True)
+
+# Step 3: Resample control dataset
+states_A_control = resample_with_hte_enhanced(final_df_A, TARGET_INTERSECTION, has_toll=False)
+
+# Step 4: Comprehensive comparison with all vehicle classes
+results = comprehensive_comparison(states_A_toll_working, states_A_control, TARGET_INTERSECTION)
+
+# ============================================================================
+# VERIFYING RESAMPLING
+# ============================================================================
+print("\n" + "=" * 80)
+print("VERIFYING RESAMPLING")
+print("=" * 80)
+
+print(f"Original df_A_toll_working shape: {df_A_toll_working.shape[0]:,} rows")
+print(f"Resampled states_A_toll_working shape: {states_A_toll_working.shape[0]} rows")
+print(f"Resampled states_A_control shape: {states_A_control.shape[0]} rows")
+
+if states_A_toll_working.shape[0] == df_A_toll_working.shape[0]:
+    print("WARNING: Resampling did NOT aggregate! Same number of rows.")
+else:
+    print(f"SUCCESS: Aggregated from {df_A_toll_working.shape[0]:,} to {states_A_toll_working.shape[0]} rows")
+    print(f"Compression ratio: {df_A_toll_working.shape[0] / states_A_toll_working.shape[0]:.0f}:1")
+
+
+
+# ****************************************************************************
+# II. HTE-DQN IMPLEMENTATION
+# ****************************************************************************
+
+# Set seed
+def set_seed(seed=42):
+    random.seed(seed)
+    np.random.seed(seed)
+    tf.random.set_seed(seed)
+set_seed(42)
+
+# ============================================================================
+# DQN AGENT
+# ============================================================================
+
+class FastDQN:
+    def __init__(self, state_dim):
+        self.state_dim = state_dim
+        self.gamma = 0.95
+        self.epsilon = 0.5
+        self.epsilon_min = 0.01
+        self.epsilon_decay = 0.99
+        self.batch_size = 16
+        self.memory = deque(maxlen=1000)
+        
+        self.model = self._build_model()
+        self.target_model = self._build_model()
+        self.update_target()
+        self.train_count = 0
+    
+    def _build_model(self):
+        model = keras.Sequential([
+            layers.Dense(64, activation='relu', input_shape=(self.state_dim,)), 
+            layers.Dense(32, activation='relu'),
+            layers.Dense(2, activation='linear')
+        ])
+        model.compile(optimizer='adam', loss='mse')
+        return model
+    
+    def update_target(self):
+        self.target_model.set_weights(self.model.get_weights())
+    
+    def remember(self, state, action, reward, next_state, done):
+        self.memory.append((state, action, reward, next_state, done))
+    
+    def act(self, state, training=True):
+        if training and np.random.rand() < self.epsilon:
+            return random.randint(0, 1)
+        q = self.model.predict(state.reshape(1, -1), verbose=0)
+        return np.argmax(q[0])
+    
+    def replay(self):
+        if len(self.memory) < self.batch_size:
+            return
+        
+        batch = random.sample(self.memory, self.batch_size)
+        
+        states = np.array([b[0] for b in batch])
+        actions = np.array([b[1] for b in batch])
+        rewards = np.array([b[2] for b in batch])
+        next_states = np.array([b[3] for b in batch])
+        dones = np.array([b[4] for b in batch])
+        
+        current_q = self.model.predict(states, verbose=0)
+        next_q = self.target_model.predict(next_states, verbose=0)
+        
+        targets = current_q.copy()
+        for i in range(self.batch_size):
+            if dones[i]:
+                targets[i, actions[i]] = rewards[i]
+            else:
+                targets[i, actions[i]] = rewards[i] + self.gamma * np.max(next_q[i])
+        
+        self.model.train_on_batch(states, targets)
+        self.train_count += 1
+        
+        if self.train_count % 20 == 0:
+            self.update_target()
+        
+        if self.epsilon > self.epsilon_min:
+            self.epsilon *= self.epsilon_decay
+
+# ============================================================================
+# ENVIRONMENT
+# ============================================================================
+
+class BalancedEnv:
+    def __init__(self, df, has_toll, feature_list, max_steps=None):
+        self.df = df.reset_index(drop=True)
+        self.has_toll = has_toll
+        self.feature_list = feature_list
+        
+        if max_steps and len(df) > max_steps:
+            self.df = self.df.head(max_steps)
+        
+        self.scaler = StandardScaler()
+        self.states = self.scaler.fit_transform(self.df[feature_list].fillna(0))
+        self.current = 0
+        self.n_states = len(self.states)
+    
+    def reset(self):
+        self.current = 0
+        return self.states[self.current]
+    
+    def step(self, action):
+        # More balanced rewards to avoid extreme policies
+        if (action == 1 and self.has_toll) or (action == 0 and not self.has_toll):
+            reward = 2   # Smaller positive reward
+        elif action == 1 and not self.has_toll:
+            reward = -3  # False alarm penalty
+        else:  # action == 0 and self.has_toll
+            reward = -3  # Missed detection penalty (symmetric)
+        
+        self.current += 1
+        done = (self.current >= self.n_states - 1)
+        next_state = self.states[self.current] if not done else np.zeros_like(self.states[0])
+        return next_state, reward, done
+# ============================================================================
+# TRAINING WITH ALTERNATING TOLL AND CONTROL EPISODES
+# ============================================================================
+
+def train_agent_alternating(toll_env, control_env, episodes=10, verbose=True):
+    """Train on alternating toll and control episodes"""
+    
+    agent = FastDQN(toll_env.states.shape[1])
+    
+    for ep in range(episodes):
+        # Alternate: even episodes = toll, odd episodes = control
+        if ep % 2 == 0:
+            env = toll_env
+            env_type = "TOLL"
+        else:
+            env = control_env
+            env_type = "CONTROL (no toll)"
+        
+        if verbose:
+            print(f" Episode {ep+1}/{episodes}: {env_type}")
+        
+        state = env.reset()
+        step_count = 0
+        
+        while True:
+            action = agent.act(state)
+            next_state, reward, done = env.step(action)
+            agent.remember(state, action, reward, next_state, done)
+            agent.replay()
+            state = next_state
+            step_count += 1
+            
+            if done or step_count >= 150:  # Limit steps per episode
+                break
+        
+        agent.update_target()
+    
+    return agent
+
+# ============================================================================
+# EVALUATION ON COMBINED TOLL + CONTROL DATA
+# ============================================================================
+
+def evaluate_agent(agent, test_toll_df, test_control_df, feature_list, max_steps=300, verbose=True):
+    """
+    Evaluate agent on combined toll + control data.
+    Returns F1 score, accuracy, precision, recall.
+    """
+    
+    # Create test environments
+    env_toll = BalancedEnv(test_toll_df.head(max_steps), has_toll=True, feature_list=feature_list)
+    env_control = BalancedEnv(test_control_df.head(max_steps), has_toll=False, feature_list=feature_list)
+    
+    tp = fp = tn = fn = 0
+    
+    # Test on toll data (should predict 1)
+    if verbose:
+        print("    Testing on TOLL data...")
+    state = env_toll.reset()
+    while True:
+        action = agent.act(state, training=False)
+        if action == 1:
+            tp += 1
+        else:
+            fn += 1
+        next_state, _, done = env_toll.step(action)
+        state = next_state
+        if done:
+            break
+    
+    # Test on control data (should predict 0)
+    if verbose:
+        print("    Testing on CONTROL data...")
+    state = env_control.reset()
+    while True:
+        action = agent.act(state, training=False)
+        if action == 0:
+            tn += 1
+        else:
+            fp += 1
+        next_state, _, done = env_control.step(action)
+        state = next_state
+        if done:
+            break
+    
+    # Calculate metrics
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+    f1 = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+    accuracy = (tp + tn) / (tp + tn + fp + fn) if (tp + tn + fp + fn) > 0 else 0
+    
+    if verbose:
+        print(f"Results: TP={tp}, FP={fp}, TN={tn}, FN={fn}")
+        print(f"F1={f1:.3f}, Accuracy={accuracy:.3f}")
+    
+    return {
+        'f1': f1,
+        'accuracy': accuracy,
+        'precision': precision,
+        'recall': recall,
+        'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn
+    }
+
+# ============================================================================
+# BASELINE COMPARISON
+# ============================================================================
+
+def run_baselines(train_toll, train_control, test_toll, test_control, feature_list):
+    """Run baseline models for comparison"""
+    
+    # Prepare training data
+    X_train_toll = train_toll[feature_list].fillna(0).values
+    X_train_control = train_control[feature_list].fillna(0).values
+    X_train = np.vstack([X_train_toll, X_train_control])
+    y_train = np.array([1] * len(train_toll) + [0] * len(train_control))
+    
+    # Prepare test data
+    X_test_toll = test_toll[feature_list].fillna(0).values
+    X_test_control = test_control[feature_list].fillna(0).values
+    X_test = np.vstack([X_test_toll, X_test_control])
+    y_test = np.array([1] * len(test_toll) + [0] * len(test_control))
+    
+    results = {}
+    
+    # 1. Random baseline
+    np.random.seed(42)
+    random_preds = np.random.choice([0, 1], size=len(y_test))
+    results['Random'] = f1_score(y_test, random_preds)
+    
+    # 2. Always Toll baseline
+    results['Always Toll'] = f1_score(y_test, np.ones(len(y_test)))
+    
+    # 3. Always No Toll baseline
+    results['Always No Toll'] = f1_score(y_test, np.zeros(len(y_test)))
+    
+    # 4. Logistic Regression
+    clf = LogisticRegression(max_iter=1000, random_state=42)
+    clf.fit(X_train, y_train)
+    lr_preds = clf.predict(X_test)
+    results['Logistic Regression'] = f1_score(y_test, lr_preds)
+    
+    return results
+
+# ============================================================================
+# MAIN EXPERIMENT WITH TOLL + CONTROL DATA
+# ============================================================================
+
+def main_experiment_full(toll_dict, control_dict, train_intersections, test_intersection, 
+                         max_steps=300, episodes=10):
+    
+    print("="*70)
+    print("HTE-DQN EXPERIMENT (Training on TOLL + CONTROL Data)")
+    print("="*70)
+    
+    # ========================================================================
+    # DEFINING FEATURE SETS
+    # ========================================================================
+    
+    BASE_FEATURES = [
+        'hour_of_day', 'total_volume', 'mean_speed', 'congestion_index',
+        'car_ratio', 'bus_ratio', 'truck_ratio', 'motorcycle_ratio'
+    ]
+    
+    HTE_COMPONENTS = {
+        'SPEEDS': ['car_mean_speed', 'bus_mean_speed', 'truck_mean_speed', 'motorcycle_mean_speed'],
+        'DECEL': ['car_mean_deceleration', 'bus_mean_deceleration', 'truck_mean_deceleration', 'motorcycle_mean_deceleration'],
+    }
+    
+    configs = [
+        ('BASELINE', BASE_FEATURES),
+        ('+ SPEEDS', BASE_FEATURES + HTE_COMPONENTS['SPEEDS']),
+        ('+ DECEL', BASE_FEATURES + HTE_COMPONENTS['DECEL']),
+        ('+ FULL', BASE_FEATURES + HTE_COMPONENTS['SPEEDS'] + HTE_COMPONENTS['DECEL'])
+    ]
+    
+    # ========================================================================
+    # PREPARING DATA
+    # ========================================================================
+    
+    # Training data
+    train_toll = pd.concat([toll_dict[i] for i in train_intersections], ignore_index=True)
+    train_control = pd.concat([control_dict[i] for i in train_intersections], ignore_index=True)
+    
+    # Test data
+    test_toll = toll_dict[test_intersection]
+    test_control = control_dict[test_intersection]
+    
+    print(f"\nData Summary:")
+    print(f"  Training: {len(train_toll)} toll + {len(train_control)} control = {len(train_toll) + len(train_control)} samples")
+    print(f"  Test: {len(test_toll)} toll + {len(test_control)} control = {len(test_toll) + len(test_control)} samples")
+    
+    # ========================================================================
+    # RUNNING BASELINES FIRST
+    # ========================================================================
+    
+    print("\n" + "-"*50)
+    print("BASELINE COMPARISON")
+    print("-"*50)
+    
+    baseline_results = run_baselines(train_toll, train_control, test_toll, test_control, BASE_FEATURES)
+    for name, f1 in baseline_results.items():
+        print(f"  {name:20} F1 = {f1:.3f}")
+    
+    # ========================================================================
+    # RUNNING DQN FOR EACH CONFIGURATION
+    # ========================================================================
+    
+    print("\n" + "-"*50)
+    print("DQN EXPERIMENTS")
+    print("-"*50)
+    
+    dqn_results = []
+    
+    for name, features in configs:
+        print(f"\n--- {name} ({len(features)} features) ---")
+        
+        # Verify features exist
+        available_features = [f for f in features if f in train_toll.columns]
+        print(f"  Available features: {len(available_features)}/{len(features)}")
+        
+        # Create training environments
+        env_train_toll = BalancedEnv(train_toll.head(max_steps), has_toll=True, feature_list=available_features)
+        env_train_control = BalancedEnv(train_control.head(max_steps), has_toll=False, feature_list=available_features)
+        
+        # Train agent
+        print("  Training...")
+        agent = train_agent_alternating(env_train_toll, env_train_control, episodes=episodes, verbose=False)
+        
+        # Evaluate
+        print("  Evaluating...")
+        eval_results = evaluate_agent(agent, test_toll, test_control, available_features, max_steps=max_steps, verbose=False)
+        
+        dqn_results.append({
+            'config': name,
+            'f1': eval_results['f1'],
+            'accuracy': eval_results['accuracy'],
+            'tp': eval_results['tp'],
+            'fp': eval_results['fp'],
+            'tn': eval_results['tn'],
+            'fn': eval_results['fn']
+        })
+        
+        print(f"  F1 = {eval_results['f1']:.3f} | Accuracy = {eval_results['accuracy']:.3f}")
+        print(f"  TP={eval_results['tp']}, FP={eval_results['fp']}, TN={eval_results['tn']}, FN={eval_results['fn']}")
+    
+    # ========================================================================
+    # COMPARING RESULTS
+    # ========================================================================
+    
+    print("\n" + "="*70)
+    print("FINAL RESULTS - Which HTE Component Performs Best?")
+    print("="*70)
+    
+    print(f"\n{'Config':15} {'F1':>8} {'Acc':>8} {'vs Baseline':>12}")
+    print("-"*50)
+    
+    baseline_f1 = dqn_results[0]['f1']
+    for r in dqn_results:
+        improvement = (r['f1'] - baseline_f1) / baseline_f1 * 100 if baseline_f1 > 0 else 0
+        print(f"{r['config']:15} {r['f1']:8.3f} {r['accuracy']:8.3f} {improvement:11.1f}%")
+    
+    # Find best
+    best = max(dqn_results, key=lambda x: x['f1'])
+    print(f"\n✓ BEST CONFIGURATION: {best['config']} (F1 = {best['f1']:.3f})")
+    
+    # Compare DQN vs Logistic Regression
+    print("\n" + "="*70)
+    print("DQN vs BASELINE COMPARISON")
+    print("="*70)
+    print(f"  Logistic Regression F1: {baseline_results['Logistic Regression']:.3f}")
+    print(f"  Best DQN F1: {best['f1']:.3f}")
+    
+    if best['f1'] > baseline_results['Logistic Regression']:
+        print(f"DQN outperforms Logistic Regression by {(best['f1'] - baseline_results['Logistic Regression'])*100:.1f}%")
+    else:
+        print(f"DQN does not outperform Logistic Regression (may need more episodes)")
+    
+    # ========================================================================
+    # PLOTTING RESULTS
+    # ========================================================================
+    
+    plt.figure(figsize=(10, 5))
+    
+    # Plot 1: DQN F1 scores by configuration
+    plt.subplot(1, 2, 1)
+    names = [r['config'] for r in dqn_results]
+    scores = [r['f1'] for r in dqn_results]
+    colors = ['gray', 'steelblue', 'steelblue', 'green']
+    bars = plt.bar(names, scores, color=colors[:len(names)])
+    plt.ylim(0, 1)
+    plt.ylabel('F1 Score')
+    plt.title('DQN Performance by HTE Component')
+    for bar, score in zip(bars, scores):
+        plt.text(bar.get_x() + bar.get_width()/2, score + 0.02, f'{score:.3f}', ha='center', fontsize=9)
+    plt.xticks(rotation=45)
+    
+    # Plot 2: Comparison with baselines
+    plt.subplot(1, 2, 2)
+    baseline_names = list(baseline_results.keys())
+    baseline_scores = list(baseline_results.values())
+    baseline_colors = ['red', 'orange', 'orange', 'blue']
+    bars = plt.bar(baseline_names, baseline_scores, color=baseline_colors)
+    plt.ylim(0, 1)
+    plt.ylabel('F1 Score')
+    plt.title('Baseline Performance')
+    for bar, score in zip(bars, baseline_scores):
+        plt.text(bar.get_x() + bar.get_width()/2, score + 0.02, f'{score:.3f}', ha='center', fontsize=9)
+    plt.xticks(rotation=45)
+    
+    plt.tight_layout()
+    plt.savefig('hte_dqn_full_results.png', dpi=150)
+    plt.show()
+    
+    print("\NFigure saved: hte_dqn_full_results.png")
+    
+    return dqn_results, baseline_results
+
+
+# ============================================================================
+# RUNNING THE EXPERIMENT
+# ============================================================================
+
+if __name__ == "__main__":
+    
+    print("="*70)
+    print("HTE-DQN: TOLL DETECTION WITH HETEROGENEOUS TREATMENT EFFECTS")
+    print("Songdo Smart City Dataset")
+    print("="*70)
+    
+    # ========================================================================
+    # LOADING DATA
+    # ========================================================================
+    
+    toll_dict = {
+        'A': df_toll_A,   # Toll-injected data for intersection A
+        'B': df_toll_B,   # Toll-injected data for intersection B
+        'J': df_toll_J,   # Toll-injected data for intersection J
+        'K': df_toll_K,   # Toll-injected data for intersection K
+    }
+    
+    control_dict = {
+        'A': df_control_A,   # Control data (no toll) for intersection A
+        'B': df_control_B,   # Control data (no toll) for intersection B
+        'J': df_control_J,   # Control data (no toll) for intersection J
+        'K': df_control_K,   # Control data (no toll) for intersection K
+    }
+    
+    # ========================================================================
+    # RUNNING FULL EXPERIMENT
+    # ========================================================================
+    
+    dqn_results, baseline_results = main_experiment_full(
+        toll_dict=toll_dict,
+        control_dict=control_dict,
+        train_intersections=['A', 'B', 'J'],
+        test_intersection='K',
+        max_steps=300,
+        episodes=50
+    )
+
